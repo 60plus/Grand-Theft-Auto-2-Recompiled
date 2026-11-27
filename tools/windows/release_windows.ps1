@@ -12,9 +12,17 @@
 #       -Unshield <unshield.exe, static> -UnshieldLicence <its LICENSE> -ZlibLicence <zlib's LICENSE>
 #       -LlvmZip <llvm-mingw-...-ucrt-x86_64-slim.zip (the toolkit's prune_llvm_mingw.py)>
 #       -PyZip <python-3.12.x-embed-amd64.zip> -SitePackages <a Python 3.12 site-packages with capstone 5 + pefile>
+#       [-RtxMods <a gta2-rtx-remix release's rtx-remix folder>]
 #
 # Builds with the llvm-mingw clang on PATH (the same toolchain the payload ships), CMake and Ninja. All paths absolute,
 # without spaces. Out: <out>\release\{GTA2-windows-x86_64.zip, SHA256SUMS-windows.txt}.
+#
+# -Release is vA.B.C, or vA.B.C-<suffix> for a build of its own (v0.8.0-rtx1): the whole string names the release
+# (the launcher rebuilds when it changes), A.B.C alone goes into VERSIONINFO.
+#
+# RTX REMIX (rtx/README.md): the zip carries rtx/ beside the launcher: gta2_rtx.dll (built with the port), its
+# settings, rtx.conf and the Remix mods (rtx/package/rtx-remix, or -RtxMods: a gta2-rtx-remix release's folder also
+# carries the water's normal map). Never the Remix runtime itself: the player adds it (rtx/package/README.txt).
 param(
     [Parameter(Mandatory)][string]$Release,
     [Parameter(Mandatory)][string]$Out,
@@ -26,12 +34,13 @@ param(
     [Parameter(Mandatory)][string]$LlvmZip,
     [Parameter(Mandatory)][string]$PyZip,
     [Parameter(Mandatory)][string]$SitePackages,
+    [string]$RtxMods = '',
     [int]$Jobs = 4
 )
 $ErrorActionPreference = 'Stop'
 if ($Release.Length -gt 32) { throw "-Release: at most 32 bytes" }
-$Version = $Release.TrimStart('v')
-if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "-Release: vA.B.C" }
+if ($Release.TrimStart('v') -notmatch '^(\d+\.\d+\.\d+)(-[0-9A-Za-z.]+)?$') { throw "-Release: vA.B.C or vA.B.C-suffix" }
+$Version = $Matches[1]   # VERSIONINFO: the numbers only
 $utf8 = New-Object Text.UTF8Encoding($false)
 function Fwd([string]$p) { return ($p -replace '\\', '/') }
 function Need([string]$p) { if (-not (Test-Path -LiteralPath $p)) { throw "missing: $p" } }
@@ -178,7 +187,27 @@ $rel = Join-Path $Out 'release'
 if (Test-Path $rel) { Remove-Item -Recurse -Force $rel }
 New-Item -ItemType Directory $rel | Out-Null
 $zip = Join-Path $rel 'GTA2-windows-x86_64.zip'
-& $python -I -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED, compresslevel=6); z.write(sys.argv[2], 'gta2_launcher.exe'); z.write(sys.argv[3], 'recomplauncher.json'); z.close()" $zip $lp (Join-Path $Port 'recomplauncher.json')
+# RTX REMIX: rtx\ staged beside the launcher (gta2_rtx.dll from the port's build, rtx\package, the Remix mods)
+$rtxStage = ''
+$rtxDll = Join-Path $bp 'rtx\gta2_rtx.dll'
+if (Test-Path $rtxDll) {
+    $rtxStage = Join-Path $Out 'rtx-stage'
+    if (Test-Path $rtxStage) { Remove-Item -Recurse -Force $rtxStage }
+    New-Item -ItemType Directory $rtxStage | Out-Null
+    $pkg = Join-Path $Port 'rtx\package'
+    Copy-Item $rtxDll $rtxStage
+    foreach ($f in 'README.txt', 'gta2dx9.ini', 'rtx.conf', 'gta2dx9_effects.ini', 'gta2dx9_settings.ini') { Copy-Item (Join-Path $pkg $f) $rtxStage }
+    foreach ($f in 'LICENSE.gta2-rtx-remix', 'THIRD_PARTY_NOTICES.md') { Copy-Item (Join-Path $Port "rtx\$f") $rtxStage }
+    $mods = if ($RtxMods) { $RtxMods } else { Join-Path $pkg 'rtx-remix' }
+    Need (Join-Path $mods 'mods')
+    Copy-Item -Recurse $mods (Join-Path $rtxStage 'rtx-remix')
+    Write-Host "== rtx\: gta2_rtx.dll, settings, mods from $mods"
+} else {
+    Write-Warning "no gta2_rtx.dll in the port's build: the zip has no rtx\ (RTX REMIX unavailable)"
+}
+$zipArgs = @($zip, $lp, (Join-Path $Port 'recomplauncher.json'))
+if ($rtxStage) { $zipArgs += $rtxStage }
+& $python -I (Join-Path $PSScriptRoot 'zip_release.py') @zipArgs
 if ($LASTEXITCODE) { throw "zip failed" }
 $h = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
 [IO.File]::WriteAllText((Join-Path $rel 'SHA256SUMS-windows.txt'), "$h  GTA2-windows-x86_64.zip`n", $utf8)

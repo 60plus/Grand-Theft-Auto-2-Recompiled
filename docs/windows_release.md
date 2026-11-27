@@ -6,7 +6,11 @@ own GTA 2 freeware installer (`GTA2.exe`, the 2004 Rockstar release) or an insta
 
 ## What is in it
 
-The zip's top holds only `gta2_launcher.exe` and `recomplauncher.json` (RecompLauncher's manifest).
+The zip's top holds only `gta2_launcher.exe` and `recomplauncher.json` (RecompLauncher's manifest), and the folder
+`rtx/` for RTX REMIX when the port's build made `gta2_rtx.dll` (`rtx/README.md`): the DLL, `rtx/package` (its
+settings, `rtx.conf` and the player's `README.txt`) and the Remix mods (`rtx/package/rtx-remix`, or `-RtxMods`: a
+gta2-rtx-remix release's `rtx-remix` folder, which also carries the water's normal map). Unpacked, it lands at
+`<root>/rtx`, where the game looks for it. The Remix runtime is never in the zip: the player adds it.
 
 - The launcher: `launcher/` (GPL-3.0-or-later, from Zone of the Enders Recompiled's engine/launcher), on Windows with
   the Windows 95 window `launcher/game_setup_ui_win95.c` (plain Win32 + GDI). SDL3 is linked in statically; the exe

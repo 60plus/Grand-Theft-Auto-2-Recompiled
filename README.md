@@ -34,6 +34,15 @@ minutes, once. Later starts go straight into the game. Your installer or folder 
 Everything stays in the game's folder: `game/` (the game's files), `saves/` (your saves and settings), `data/`
 (logs, caches - safe to delete), `media/` (your own music), `shader/` (your shader packs). Nothing is written anywhere else.
 
+## RTX REMIX (this fork)
+
+This fork adds **RTX REMIX**, an optional path traced renderer for Windows: a 64-bit port of
+[gta2-rtx-remix](https://github.com/gebdag/gta2-rtx-remix) by gebdag. The Windows release in this fork's
+[Releases](https://github.com/60plus/Grand-Theft-Auto-2-Recompiled/releases) carries an `rtx\` folder beside the
+launcher. Unpack the RTX Remix runtime (Remix Plus 1.5.1 for x64 games) into it, then turn on RECOMP OPTIONS >
+RTX REMIX. `rtx\README.txt` in the release has the steps, [rtx/README.md](rtx/README.md) the technical side. The
+Vulkan renderer stays the default; Linux and Android are unchanged.
+
 ## Features
 
 - **RECOMP OPTIONS** in the game's own options menu (no separate settings program):
@@ -47,6 +56,8 @@ Everything stays in the game's folder: `game/` (the game's files), `saves/` (you
   - **Enhancements:** language, the minimap, a manual camera, and the settings of the old GTA 2 Manager
     (pedestrians, traffic, sprint, more blood)
   - **Cheats:** the game's own cheats as switches
+  - **RTX Remix** (Windows, this fork): RTX REMIX on or off, day / night cycle, start time, clock speed, city and
+    effect lights, gibs
 - **Minimap:** a radar drawn from the game's own map files - size, zoom and position of your choice, missions and
   gang phones, churches, garages, tokens, weapons, power-ups, kill frenzies and police cars each on their own switch,
   the game's own arrows off / on / near the target, and a map of the whole district with a legend in the pause menu
