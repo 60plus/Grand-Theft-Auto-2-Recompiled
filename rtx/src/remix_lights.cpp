@@ -1,6 +1,7 @@
 #include "remix_lights.h"
 
 #include "ground.h"
+#include "live_geometry.h"
 #include "log.h"
 #include "remix_api.h"
 #include "time_of_day.h"
@@ -22,6 +23,23 @@ namespace {
 
 RemixLightSettings g_settings;
 const GroundSampler* g_ground = nullptr;
+const LiveGeometry* g_live = nullptr;
+int g_headLogs = 0;
+
+// Traffic signals hang on a gantry over the junction, and the game lists each
+// signal's light at the level of the road under it (gta2.exe!FUN_004C3C70 builds
+// them at runtime). The original renderer lit vertices by distance and never
+// showed where a light was; under a perspective camera and a path tracer the
+// glow lands two levels below the head that should be giving it, and off to the
+// side of it on screen. So the light is moved up to the head itself: the sprite
+// nearest above it in the same frame, a fraction of a block across and a level
+// or more up. Until one is seen (the head off screen), the light stays where
+// the game put it, and the search is repeated for a while.
+constexpr float kHeadRadius = 0.75f;
+constexpr float kHeadMinAbove = 0.75f;
+constexpr float kHeadMaxAbove = 4.0f;
+constexpr float kHeadDrop = 0.2f;        // just under the head, so its quad does not shade it
+constexpr uint16_t kHeadSearches = 600;  // frames, about twenty seconds
 std::unordered_set<uint64_t> g_mapLights;   // MapLightKey of every lamp in the map file
 bool g_reliftPending = false;
 
@@ -225,6 +243,9 @@ void Apply(RemixTrackedLight& t) {
     float pos[3] = {t.def.pos[0], t.def.pos[1], t.def.pos[2]};
     if (t.def.source == kLightSourceGame && !t.moving && IsMapLight(pos)) {
         LiftOutOfGround(pos[0], &pos[1], pos[2]);
+    }
+    if (t.def.source == kLightSourceGame && t.gameClass == kGameLightTraffic && t.headFound) {
+        pos[1] = t.headY - kHeadDrop;
     }
     float rgb[3];
     for (int i = 0; i < 3; ++i) {
@@ -455,6 +476,8 @@ void LightsAddRaw(const void* descriptor) {
 void LightsSetAmbient(float ambient) { g_ambient = ambient; }
 
 void LightsSetGround(const GroundSampler* ground) { g_ground = ground; }
+
+void LightsSetSprites(const LiveGeometry* live) { g_live = live; }
 
 void LightsSetMapLights(const std::vector<uint16_t>& xyz) {
     g_mapLights.clear();
@@ -808,6 +831,23 @@ void LightsReconcile() {
             t.drawn = false;
             t.dirty = true;   // so it comes straight back when it is allowed to
             continue;
+        }
+
+        if (t.def.source == kLightSourceGame && t.gameClass == kGameLightTraffic && !t.headFound
+            && g_live && t.headSearches < kHeadSearches) {
+            ++t.headSearches;
+            float head = 0.0f;
+            if (g_live->SpriteAbove(t.def.pos[0], t.def.pos[1], t.def.pos[2], kHeadRadius,
+                                    kHeadMinAbove, kHeadMaxAbove, &head)) {
+                t.headFound = true;
+                t.headY = head;
+                t.dirty = true;
+                if (g_headLogs < 12) {
+                    ++g_headLogs;
+                    Log("traffic light at (%.2f, %.2f, %.2f): head %.2f levels up, light moved to %.2f",
+                        t.def.pos[0], t.def.pos[1], t.def.pos[2], head - t.def.pos[1], head - kHeadDrop);
+                }
+            }
         }
 
         if (!t.handle || t.dirty || applyAll) {

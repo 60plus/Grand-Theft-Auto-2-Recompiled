@@ -140,6 +140,11 @@ struct RemixTrackedLight {
     unsigned updates = 0;
     uint32_t lastSeenFrame = 0;
     uint32_t firstFrame = 0;
+    // A traffic signal: the height of its head, once a sprite has been found
+    // over the light (see SignalHead in remix_lights.cpp).
+    bool headFound = false;
+    float headY = 0.0f;
+    uint16_t headSearches = 0;
 };
 
 // What to do with one kind of the game's own lights.
@@ -235,10 +240,13 @@ void LightsBeginCollect();
 void LightsAddRaw(const void* descriptor);
 
 class GroundSampler;
+class LiveGeometry;
 // The map's floors, for lifting the game's lights out of the ground they were
 // authored in - see LiftOutOfGround in remix_lights.cpp. Held, not copied; it
 // lives in WorldView for the whole process. Empty until a map is loaded.
 void LightsSetGround(const GroundSampler* ground);
+// This frame's sprites, for finding the head a traffic signal hangs from.
+void LightsSetSprites(const LiveGeometry* live);
 
 // The current map's own lamps, as its file lists them: x, y, z per lamp in the
 // file's units, 128 to a tile. Only a light standing exactly on one of these is

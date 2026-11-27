@@ -573,6 +573,27 @@ bool LiveGeometry::Place(const Vertex* world, int corners, const Vec3& centre,
     return true;
 }
 
+bool LiveGeometry::SpriteAbove(float x, float y, float z, float radius, float minAbove,
+                               float maxAbove, float* outY) const {
+    float best = radius * radius;
+    bool found = false;
+    for (const Sprite& s : sprites_) {
+        if (s.lamp) continue;   // a car's own lamp quads, not something standing there
+        const float sx = s.objectToWorld.m[3][0];
+        const float sy = s.objectToWorld.m[3][1];
+        const float sz = s.objectToWorld.m[3][2];
+        const float above = sy - y;
+        if (above < minAbove || above > maxAbove) continue;
+        const float d2 = (sx - x) * (sx - x) + (sz - z) * (sz - z);
+        if (d2 <= best) {
+            best = d2;
+            *outY = sy;
+            found = true;
+        }
+    }
+    return found;
+}
+
 void LiveGeometry::AddSprite(unsigned flags, const void* texture, const float* vertices,
                              int corners, bool lamps) {
     if (!texture || !vertices) return;

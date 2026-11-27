@@ -244,6 +244,13 @@ public:
     void ReleaseResources();
 
     int SpriteQuads() const { return spriteQuads_; }
+
+    // The height of this frame's sprite nearest to (x, z) across, within `radius`
+    // blocks, whose centre is between `minAbove` and `maxAbove` levels over `y`.
+    // What a traffic signal's head is drawn at: the game lists the signal's light
+    // at the level of the road under it, and the head hangs on its gantry above.
+    bool SpriteAbove(float x, float y, float z, float radius, float minAbove, float maxAbove,
+                     float* outY) const;
     // Sprites drawn additively last frame - the fire and explosion artwork. See
     // EffectSpriteSettings in texture_store.h.
     int EffectBatches() const { return effectQuads_; }
