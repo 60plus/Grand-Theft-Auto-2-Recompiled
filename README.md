@@ -43,6 +43,16 @@ launcher. Unpack the RTX Remix runtime (Remix Plus 1.5.1 for x64 games) into it,
 RTX REMIX. `rtx\README.txt` in the release has the steps, [rtx/README.md](rtx/README.md) the technical side. The
 Vulkan renderer stays the default; Linux and Android are unchanged.
 
+<p>
+  <img src="docs/screenshots/rtx-night-neon.jpg" width="49%" alt="Night: a neon sign and red lamps lighting the street">
+  <img src="docs/screenshots/rtx-night-headlights.jpg" width="49%" alt="Night: headlights on the road">
+  <img src="docs/screenshots/rtx-day-junction.jpg" width="49%" alt="Day: a junction with sun shadows">
+  <img src="docs/screenshots/rtx-explosions.jpg" width="49%" alt="Explosions lighting a street">
+  <img src="docs/screenshots/rtx-explosion-street.jpg" width="49%" alt="An explosion on a street">
+  <img src="docs/screenshots/rtx-recomp-options.jpg" width="49%" alt="RECOMP OPTIONS with the RTX REMIX page">
+  <img src="docs/screenshots/rtx-remix-page.jpg" width="49%" alt="RECOMP OPTIONS > RTX REMIX">
+</p>
+
 ## Features
 
 - **RECOMP OPTIONS** in the game's own options menu (no separate settings program):
