@@ -62,6 +62,14 @@ static const char *const v_arrows[] = { "0", "1", "near" };
 static const char *const v_camdist[] = { "1", "1.25", "1.5", "1.75", "2" };
 static const char *const l_camdist[] = { "1.0X", "1.25X", "1.5X", "1.75X", "2.0X" };
 static const char *const l_arrows[] = { "OFF", "ON", "NEAR TARGET" };
+/* RTX REMIX: the clock's start hour and speed (rtx/src/recomp_main.cpp reads the indices) */
+static const char *const v_hour[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11",
+                                      "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23" };
+static const char *const l_hour[] = { "00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00",
+                                      "08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00",
+                                      "16:00", "17:00", "18:00", "19:00", "20:00", "21:00", "22:00", "23:00" };
+static const char *const v_clock[] = { "0", "1", "2", "3", "4", "5" };
+static const char *const l_clock[] = { "STOPPED", "0.5X", "1X", "2X", "5X", "10X" };
 
 static int g_val[OPT_COUNT];
 
@@ -73,6 +81,14 @@ static void apply_peds(int c) { (void)c; g_gta2_peds_pending = 1; }   /* live in
 void gta2_keys_apply(void);
 static void apply_keys(int c) { (void)c; gta2_keys_apply(); }
 static void apply_nothing(int c) { (void)c; }   /* read by the renderer each frame */
+/* RTX REMIX's switches: the running renderer reads them again at once */
+#include "render/gta2_rtx.h"
+static void apply_rtx(int c)
+{
+    (void)c;
+    if (g_rtx)
+        g_rtx->apply_settings();
+}
 
 static void apply_perf(int c)
 {
@@ -134,6 +150,14 @@ static const optdef g_def[OPT_COUNT] = {
     [OPT_BLIP_BONUSES]   = { "POWER-UPS", "minimap_powerups", 2, v_onoff, l_onoff, 1, apply_nothing },
     [OPT_BLIP_FRENZY]    = { "KILL FRENZY", "minimap_frenzy", 2, v_onoff, l_onoff, 1, apply_nothing },
     [OPT_BLIP_POLICE]    = { "POLICE", "minimap_police", 2, v_onoff, l_onoff, 1, apply_nothing },
+    /* RTX REMIX: on / off from the next start (the menu asks RESTART?), the rest at once */
+    [OPT_RTX_REMIX]      = { "RTX REMIX", "rtx_remix", 2, v_onoff, l_onoff, 0, apply_nothing },
+    [OPT_RTX_TIME_OF_DAY] = { "DAY / NIGHT CYCLE", "rtx_time_of_day", 2, v_onoff, l_onoff, 1, apply_rtx },
+    [OPT_RTX_START_HOUR] = { "START TIME", "rtx_start_hour", 24, v_hour, l_hour, 2, apply_rtx },
+    [OPT_RTX_CLOCK_SPEED] = { "CLOCK SPEED", "rtx_clock_speed", 6, v_clock, l_clock, 2, apply_rtx },
+    [OPT_RTX_MAP_LIGHTS] = { "CITY LIGHTS", "rtx_map_lights", 2, v_onoff, l_onoff, 1, apply_rtx },
+    [OPT_RTX_EFFECT_LIGHTS] = { "EFFECT LIGHTS", "rtx_effect_lights", 2, v_onoff, l_onoff, 1, apply_rtx },
+    [OPT_RTX_GIBS]       = { "GIBS", "rtx_gibs", 2, v_onoff, l_onoff, 0, apply_rtx },
 };
 
 static int find_choice(int id, const char *v)
@@ -201,6 +225,10 @@ int opt_visible(int id)
 #if defined(__ANDROID__)
     if (id == OPT_DISPLAY_MODE)
         return 0;   /* always full screen on Android */
+#endif
+#if !defined(_WIN32)
+    if (id >= OPT_RTX_REMIX && id <= OPT_RTX_GIBS)
+        return 0;   /* RTX Remix is a Windows runtime */
 #endif
     return id >= 0 && id < OPT_COUNT;
 }

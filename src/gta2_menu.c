@@ -25,6 +25,7 @@
 #include "gta2_options.h"
 #include "gta2_state.h"
 #include "render/gta2_render.h"
+#include "render/gta2_rtx.h"
 #include "gta2_input.h"
 #include "gta2_padview.h"
 #include "gta2_mixtape.h"
@@ -69,11 +70,11 @@ enum { SND_UP = 1, SND_DOWN = 2, SND_VALUE = 3, SND_SELECT = 5, SND_BACK = 6 };
 
 enum { VP_ROOT, VP_SOUND, VP_DISPLAY, VP_PERF, VP_LANG, VP_CONTROLS, VP_CHEATS, VP_EXIT, VP_PAUSE, VP_QUIT, VP_RESTART,
        VP_QUITPROG, VP_MAPPING, VP_GAMEPLAY, VP_SHADERS, VP_SHBROWSE, VP_SHPARAMS, VP_OVERVIEW, VP_PADVIEW, VP_SOUNDTRACK,
-       VP_MINIMAP, VP_MAP, VP_COUNT };
+       VP_MINIMAP, VP_MAP, VP_RTX, VP_RTXRESTART, VP_COUNT };
 enum { L_PAGE, L_OPT, L_VOL, L_CHEAT, L_LANG, L_ACTION, L_BACK, L_DEVICE, L_BIND, L_SHON, L_SHPRESET, L_SHITEM, L_SHRES, L_SHPARAMS, L_SHPARAM, L_OVR, L_PADVIEW, L_MTSRC, L_MTMODE, L_PROFILE,
        L_HEAD /* a heading or an empty line: not chosen, the cursor passes over it */ };
 enum { ACT_UNLOCK_AREAS = 1, ACT_RESTART_NOW, ACT_RESTART_LATER, ACT_EXIT_NO, ACT_EXIT_YES, ACT_RESUME, ACT_QUIT_YES,
-       ACT_RESTART_YES, ACT_NO, ACT_QUITPROG_YES, ACT_TEST_PICTURE };
+       ACT_RESTART_YES, ACT_NO, ACT_QUITPROG_YES, ACT_TEST_PICTURE, ACT_RTX_RESTART_NOW, ACT_RTX_RESTART_LATER };
 enum { VOL_MUSIC, VOL_SFX };
 
 typedef struct { const char *label; int kind, arg; } mline;
@@ -113,7 +114,37 @@ static const mline l_root[] = {
     { "PERFORMANCE", L_PAGE, VP_PERF }, { "SOUND", L_PAGE, VP_SOUND },
     { "CONTROLS", L_PAGE, VP_CONTROLS }, { "ENHANCEMENTS", L_PAGE, VP_GAMEPLAY },
     { "CHEATS", L_PAGE, VP_CHEATS },
+#ifdef _WIN32
+    { "RTX REMIX", L_PAGE, VP_RTX },   /* rtx/gta2_rtx.dll, a port of gebdag/gta2-rtx-remix */
+#endif
 };
+/* RTX REMIX: on / off (from the next start), its state, then the switches the running renderer takes at
+ * once; the full tuning is its own panel in the game (F4) */
+static char g_rtx_line[48] = "";
+static const mline l_rtx[] = {
+    { NULL, L_OPT, OPT_RTX_REMIX }, { g_rtx_line, L_HEAD, 0 },
+    { NULL, L_OPT, OPT_RTX_TIME_OF_DAY }, { NULL, L_OPT, OPT_RTX_START_HOUR }, { NULL, L_OPT, OPT_RTX_CLOCK_SPEED },
+    { NULL, L_OPT, OPT_RTX_MAP_LIGHTS }, { NULL, L_OPT, OPT_RTX_EFFECT_LIGHTS }, { NULL, L_OPT, OPT_RTX_GIBS },
+};
+static const mline l_rtx_restart[] = { { "RESTART NOW", L_ACTION, ACT_RTX_RESTART_NOW },
+                                       { "RESTART LATER", L_ACTION, ACT_RTX_RESTART_LATER } };
+static int g_rtx_start = -1;   /* RTX REMIX as this run started */
+
+/* the state line under RTX REMIX (the game font: capitals, digits, a few signs) */
+static void rtx_status_line(void)
+{
+    const char *s;
+    if (opt_get(OPT_RTX_REMIX) != g_rtx_start)
+        s = opt_get(OPT_RTX_REMIX) ? "STARTS AT THE NEXT START" : "OFF FROM THE NEXT START";
+    else if (g_rtx) {
+        const char *st = g_rtx->status();
+        s = st && strstr(st, "ready") ? "RUNNING: REMIX LIGHTS ON" : "RUNNING: NO REMIX API";
+    } else if (g_rtx_start)
+        s = "NOT RUNNING: SEE DATA/GTA2.LOG";
+    else
+        s = "F4 IN GAME: THE FULL PANEL";
+    snprintf(g_rtx_line, sizeof g_rtx_line, "%s", s);
+}
 static const mline l_sound[] = {
     { "MUSIC VOLUME", L_VOL, VOL_MUSIC }, { "EFFECTS VOLUME", L_VOL, VOL_SFX },
     { "CUSTOM SOUNDTRACK", L_PAGE, VP_SOUNDTRACK },
@@ -223,6 +254,8 @@ static mpage g_pages[VP_COUNT] = {
     [VP_QUITPROG] = { "EXIT GAME?", VP_PAUSE, l_quitprog, 2 },
     [VP_QUIT]    = { "EXIT TO MAIN MENU?", VP_PAUSE, l_quit, 2 },
     [VP_RESTART] = { "RESTART AREA?", VP_PAUSE, l_restart, 2 },
+    [VP_RTX]     = { "RTX REMIX", VP_ROOT, l_rtx, (int)(sizeof l_rtx / sizeof l_rtx[0]) },
+    [VP_RTXRESTART] = { "RESTART?", VP_ROOT, l_rtx_restart, 2 },
 };
 
 /* ---- state --------------------------------------------------------------------------------- */
@@ -494,6 +527,11 @@ static void open_vpage(int vp)
     g_vp = vp;
     g_cur = 0;
     g_top = 0;
+    if (vp == VP_RTX) {
+        if (g_rtx_start < 0)   /* first visit: nothing changed it yet this run */
+            g_rtx_start = opt_get(OPT_RTX_REMIX);
+        rtx_status_line();
+    }
 }
 
 /* an item's u16[50] text (upper-case ASCII; translations come later) */
@@ -599,6 +637,11 @@ static void go_back(X86Ctx *ctx, uint32_t f)
     int parent = g_pages[g_vp].parent;
     if (g_vp == VP_GAMEPLAY && g_lang_start >= 0 && g_lang_sel != g_lang_start) {   /* the pop-up RESTART? */
         open_vpage(VP_LANG);
+        wr_wr32(FE_SOUND, SND_SELECT);
+        return;
+    }
+    if (g_vp == VP_RTX && g_rtx_start >= 0 && opt_get(OPT_RTX_REMIX) != g_rtx_start) {   /* RTX REMIX: RESTART? */
+        open_vpage(VP_RTXRESTART);
         wr_wr32(FE_SOUND, SND_SELECT);
         return;
     }
@@ -781,6 +824,10 @@ static void menu_keys(X86Ctx *ctx, uint32_t f, int left, int right, int up, int 
             wr_restart();
         } else if (l->kind == L_ACTION && l->arg == ACT_RESTART_LATER) {
             go_back(ctx, f);   /* asked again the next time GAMEPLAY is left */
+        } else if (l->kind == L_ACTION && l->arg == ACT_RTX_RESTART_NOW) {
+            wr_restart();
+        } else if (l->kind == L_ACTION && l->arg == ACT_RTX_RESTART_LATER) {
+            go_back(ctx, f);   /* asked again the next time RTX REMIX is left */
         } else if (l->kind == L_SHPRESET) {
             gta2_shader_browse_open();
             build_browse_page();
@@ -1057,6 +1104,13 @@ void gta2_menu_draw(X86Ctx *ctx)
         put_text(ctx, "THE NEW LANGUAGE", xl, Y_FIRST + 3 * Y_STEP, font, SCALE);
         put_text(ctx, "NEEDS A RESTART", xl, Y_FIRST + 4 * Y_STEP, font, SCALE);
     }
+    if (g_vp == VP_RTX)
+        rtx_status_line();   /* follows the switch at once */
+    if (g_vp == VP_RTXRESTART)
+    {
+        put_text(ctx, "RTX REMIX", xl, Y_FIRST + 3 * Y_STEP, font, SCALE);
+        put_text(ctx, "NEEDS A RESTART", xl, Y_FIRST + 4 * Y_STEP, font, SCALE);
+    }
 }
 
 /* After the game read its Debug flags at start: the saved cheats. */
@@ -1238,6 +1292,11 @@ void gta2_pause_draw(X86Ctx *ctx)
     if (g_vp == VP_LANG)
     {
         put_text(ctx, "THE NEW LANGUAGE", x0, y0 + 3 * 24, P_FONT, 0x4000);
+        put_text(ctx, "NEEDS A RESTART", x0, y0 + 4 * 24, P_FONT, 0x4000);
+    }
+    if (g_vp == VP_RTXRESTART)
+    {
+        put_text(ctx, "RTX REMIX", x0, y0 + 3 * 24, P_FONT, 0x4000);
         put_text(ctx, "NEEDS A RESTART", x0, y0 + 4 * 24, P_FONT, 0x4000);
     }
 }

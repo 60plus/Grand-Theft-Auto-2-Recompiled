@@ -14,6 +14,7 @@
 #include "gta2_text.h"
 #include "gta2_radar.h"
 #include "gta2_input.h"
+#include "render/gta2_rtx.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -483,7 +484,11 @@ void sub_004CA440(RECOMP_PARAMS)   /* draws the HUD each frame (thiscall HUD) */
     gta2_camera_keys();             /* CAMERA KEYS: Page Up / Down, MODERN d-pad up / down */
     gta2_camera_distance_apply();   /* CAMERA DISTANCE: writes only when the setting changed */
     gta2_radar_draw(ctx);   /* MINIMAP: over the world, under all of the game's HUD (texts, bars, panels) */
+    if (g_rtx)   /* RTX REMIX: what gta2dx9's HUD-call patch told its overlay */
+        g_rtx->hud_draw(1);
     sub_004CA440_gen(ctx, base);
+    if (g_rtx)
+        g_rtx->hud_draw(0);
     uint32_t eax = ctx->r_eax;
     gta2_radio_label_draw(ctx);   /* MIXTAPE: station + song for a moment */
     gta2_pause_draw(ctx);
@@ -595,6 +600,8 @@ void sub_004BE060(RECOMP_PARAMS)   /* draws one sprite through gbh_DrawQuad (thi
     g_gta2_sprite_draws++;
     float sc, ti, al;
     uint32_t spr = ctx->r_ecx;
+    if (g_rtx)   /* RTX REMIX: the sprite object being drawn (gta2dx9's object-draw patch) */
+        g_rtx->object_draw(spr);
     int moved = gta2_fps_sprite_before(spr);   /* FRAME RATE: blended position */
     gta2_sprite_look(spr, &sc, &ti, &al);
     if (sc == 1.0f && ti == 1.0f && al == 1.0f) {
@@ -610,6 +617,20 @@ void sub_004BE060(RECOMP_PARAMS)   /* draws one sprite through gbh_DrawQuad (thi
     g_port_quad_scale = g_port_quad_tint = g_port_quad_alpha = 1.0f;
     if (moved)
         gta2_fps_sprite_after(spr);
+}
+
+/* 0x004411B0 the pedestrian death handler (thiscall ped): every death ends here. RTX REMIX's gibs
+ * (gta2dx9's patch of its first instructions) look at the ped before the handler runs. */
+extern void sub_004411B0_gen(RECOMP_PARAMS);
+void sub_004411B0(RECOMP_PARAMS)
+{
+    if (g_rtx) {
+        uint32_t r[7] = { ctx->r_eax, ctx->r_ecx, ctx->r_edx, ctx->r_ebx, ctx->r_esi, ctx->r_edi, ctx->r_ebp };
+        g_rtx->ped_death(ctx->r_ecx);
+        ctx->r_eax = r[0]; ctx->r_ecx = r[1]; ctx->r_edx = r[2]; ctx->r_ebx = r[3];
+        ctx->r_esi = r[4]; ctx->r_edi = r[5]; ctx->r_ebp = r[6];
+    }
+    sub_004411B0_gen(ctx, base);
 }
 
 /* ---- PEDESTRIANS 1x..4x (gta2_gameplay.c) ------------------------------------------------ */

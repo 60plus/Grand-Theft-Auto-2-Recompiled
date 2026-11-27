@@ -12,6 +12,7 @@
  * there is nothing to patch.
  */
 #include "gta2_render.h"
+#include "gta2_rtx.h"
 #include "../gta2_options.h"
 #include "../gta2_shaders.h"
 #include "platform/wr_platform.h"
@@ -35,7 +36,8 @@ static uint32_t g_device;       /* the one VidDevice record */
 
 static void ensure_vk(void)
 {
-    if (g_gfx.vk || wr_platform_headless())
+    /* RTX REMIX: the window belongs to the Remix runtime's own Vulkan swapchain, so no second one on it */
+    if (g_gfx.vk || g_rtx || wr_platform_headless())
         return;
     SDL_Window *win = wr_main_window();
     if (!win)
@@ -149,6 +151,10 @@ void gfx_flip(void)
             fps_t0 = t;
             fps_f0 = g_gfx.frames;
         }
+    }
+    if (g_rtx) {   /* the frame was presented at gbh_EndScene */
+        g_rtx->flip();
+        return;
     }
     if (!g_gfx.vk)
         return;
@@ -325,6 +331,11 @@ void gfx_apply_window(void)
     SDL_SyncWindow(win);
     if (g_gfx.vk)
         g_vk.need_recreate = 1;
+    if (g_rtx) {
+        int pw = 0, ph = 0;
+        SDL_GetWindowSizeInPixels(win, &pw, &ph);
+        g_rtx->window_resized(pw, ph);
+    }
 }
 
 void gfx_apply_vsync(int on)
@@ -344,6 +355,11 @@ void gfx_set_mode(uint32_t w, uint32_t h)
     g_gfx.w = w;
     g_gfx.h = h;
     setup_window();
+    /* RECOMP OPTIONS > RTX REMIX: the renderer DLL takes the window before Vulkan would */
+    if (!g_rtx && gta2_rtx_requested())
+        gta2_rtx_start();
+    if (g_rtx)
+        g_rtx->set_mode((int)w, (int)h);
     gbh_flush();
     if (g_gfx.cmd) {
         if (g_gfx.in_target) {
@@ -362,6 +378,7 @@ void gfx_set_mode(uint32_t w, uint32_t h)
 
 void gfx_shutdown(void)
 {
+    gta2_rtx_shutdown();
     gbh_flush();
     if (g_gfx.cmd) {
         if (g_gfx.in_target)
@@ -631,6 +648,8 @@ WR_HANDLER(Vid_ClearScreen)
     g_gfx.clear_rgba[1] = (float)g / 255.0f;
     g_gfx.clear_rgba[2] = (float)b / 255.0f;
     g_gfx.clear_rgba[3] = 1.0f;
+    if (g_rtx)   /* the menu repaints only after a clear: its 2D layer may go */
+        g_rtx->screen_clear();
     /* gta2 always clears the whole screen right after a flip: the next
      * frame's target pass starts with this clear. Inside a pass: clear now. */
     if (g_gfx.in_target && g_gfx.cmd) {
@@ -689,6 +708,10 @@ uint64_t gta2_frames_presented(void) { return g_gfx.frames; }
 void gfx_show_frame_bgrx(const uint8_t *px, uint32_t w, uint32_t h, uint32_t pitch)
 {
     g_gfx.frames++;
+    if (g_rtx) {
+        g_rtx->movie_frame(px, (int)w, (int)h, (int)pitch);
+        return;
+    }
     ensure_vk();
     if (!g_gfx.vk)
         return;

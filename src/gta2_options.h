@@ -45,6 +45,14 @@ enum {
     OPT_BLIP_BONUSES,      /* OFF / ON: power-ups */
     OPT_BLIP_FRENZY,       /* OFF / ON: kill frenzies, also on cars */
     OPT_BLIP_POLICE,       /* OFF / ON: police / law cars (maintainer 2026-11-27) */
+    /* RTX REMIX (Windows): the optional renderer rtx/gta2_rtx.dll, a port of gebdag/gta2-rtx-remix */
+    OPT_RTX_REMIX,         /* OFF / ON: from the next start (src/render/rtx_bridge.c) */
+    OPT_RTX_TIME_OF_DAY,   /* OFF / ON: the day / night cycle (Remix Plus's sky) */
+    OPT_RTX_START_HOUR,    /* 00:00 .. 23:00: the clock when a level starts */
+    OPT_RTX_CLOCK_SPEED,   /* STOPPED / 0.5X / 1X / 2X / 5X / 10X: game minutes per real second */
+    OPT_RTX_MAP_LIGHTS,    /* OFF / ON: the game's lights (street lamps, neon, headlights) as Remix lights */
+    OPT_RTX_EFFECT_LIGHTS, /* OFF / ON: lights for fire, explosions, gunfire, car lamps */
+    OPT_RTX_GIBS,          /* OFF / ON: what an explosion leaves of a pedestrian (experimental) */
     OPT_COUNT
 };
 

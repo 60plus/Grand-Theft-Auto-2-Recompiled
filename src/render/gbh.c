@@ -13,6 +13,7 @@
  * blend mode become one vkCmdDraw.
  */
 #include "gta2_render.h"
+#include "gta2_rtx.h"
 #include "../gta2_options.h"
 
 #include <math.h>
@@ -620,6 +621,8 @@ static void tile_uvs(uint32_t *pflags, uint32_t verts)
 WR_HANDLER(gbh_DrawTriangle)
 {
     (void)base;
+    if (g_rtx)
+        g_rtx->draw_triangle(WR_ARG(0), WR_ARG(1), WR_ARG(2), WR_ARG(3));
     draw_core(WR_ARG(0), WR_ARG(1), WR_ARG(2), WR_ARG(3), 3, 0);
     WR_RET(0, 4);
 }
@@ -627,6 +630,8 @@ WR_HANDLER(gbh_DrawTriangle)
 WR_HANDLER(gbh_DrawQuad)
 {
     (void)base;
+    if (g_rtx)   /* the return address tells the object draw's world sprites from 2D */
+        g_rtx->draw_quad(WR_ARG(0), WR_ARG(1), WR_ARG(2), WR_ARG(3), MEM32(g_esp));
     draw_core(WR_ARG(0), WR_ARG(1), WR_ARG(2), WR_ARG(3), 4, 1);
     WR_RET(0, 4);
 }
@@ -635,6 +640,8 @@ WR_HANDLER(gbh_DrawTile)
 {
     (void)base;
     uint32_t flags = WR_ARG(0), verts = WR_ARG(2);
+    if (g_rtx)
+        g_rtx->draw_tile(flags, WR_ARG(1), verts, WR_ARG(3));
     if (wr_mem_valid(verts, 0x80))
         tile_uvs(&flags, verts);
     draw_core(flags, WR_ARG(1), verts, WR_ARG(3), 4, 1);
@@ -645,6 +652,8 @@ WR_HANDLER(gbh_DrawQuadClipped)
 {
     (void)base;
     WR_ONCE("gbh_DrawQuadClipped: drawn unclipped (gta2 never calls it)");
+    if (g_rtx)
+        g_rtx->draw_quad(WR_ARG(0), WR_ARG(1), WR_ARG(2), WR_ARG(3), MEM32(g_esp));
     draw_core(WR_ARG(0), WR_ARG(1), WR_ARG(2), WR_ARG(3), 4, 0);
     WR_RET(0, 5);
 }
@@ -653,6 +662,8 @@ WR_HANDLER(gbh_DrawFlatRect)
 {
     (void)base;
     uint32_t verts = WR_ARG(0), argb = WR_ARG(1);
+    if (g_rtx && wr_mem_valid(verts, 0x80))
+        g_rtx->draw_flat_rect(verts, argb);
     if (!wr_mem_valid(verts, 0x80) || !pipes_init())
         WR_RET(0, 2);
     gvert q[4], gv[6];
@@ -674,6 +685,10 @@ float g_port_quad_tint = 1.0f, g_port_quad_alpha = 1.0f;   /* ... and darkened /
 
 void gbh_port_rect(float x, float y, float w, float h, uint32_t rgba)
 {
+    if (g_rtx) {
+        g_rtx->port_rect(x, y, w, h, rgba);
+        return;
+    }
     if (!pipes_init())
         return;
     gvert q[4] = { { x, y, 1, 0, 0, rgba }, { x + w, y, 1, 0, 0, rgba }, { x + w, y + h, 1, 0, 0, rgba },
@@ -687,6 +702,8 @@ void gbh_port_rect(float x, float y, float w, float h, uint32_t rgba)
  * additive like the game's blend 2), in the same draw stream as the game's own text. */
 void *gbh_port_atlas_create(const uint32_t *rgba, uint32_t w, uint32_t h)
 {
+    if (g_rtx)
+        return g_rtx->port_atlas_create(rgba, w, h);
     if (!pipes_init())
         return NULL;
     return wr_vk_texture_create(w, h, rgba, g_gfx.linear);
@@ -695,6 +712,10 @@ void *gbh_port_atlas_create(const uint32_t *rgba, uint32_t w, uint32_t h)
 void gbh_port_atlas_quad(void *atlas, float x, float y, float w, float h, float u0, float v0, float u1, float v1,
                          uint32_t rgba, int additive)
 {
+    if (g_rtx) {
+        g_rtx->port_atlas_quad(atlas, x, y, w, h, u0, v0, u1, v1, rgba, additive);
+        return;
+    }
     wr_vk_texture *t = atlas;
     if (!t || !pipes_init())
         return;
@@ -744,6 +765,10 @@ void gbh_port_image(const uint32_t *rgba, uint32_t iw, uint32_t ih, float x, flo
 {
     static const uint32_t *src;
     static wr_vk_texture *tex;
+    if (g_rtx) {
+        g_rtx->port_image(rgba, iw, ih, x, y, w, h);
+        return;
+    }
     if (!pipes_init() || !rgba)
         return;
     if (src != rgba || !tex) {
@@ -784,6 +809,7 @@ WR_HANDLER(gbh_RegisterTexture)
     t->inv_size = 1.0f / (float)t->size;
     t->dirty = 1;
     tex_insert(t);
+    wr_wr16(va + 0x18, (uint16_t)pal);   /* RTX REMIX: the untruncated palette index, where gta2dx9 keeps it */
     WR_RET(va, 5);
 }
 
@@ -791,6 +817,8 @@ WR_HANDLER(gbh_FreeTexture)
 {
     (void)base;
     gtex *t = tex_find(WR_ARG(0));
+    if (g_rtx && t)
+        g_rtx->free_texture(WR_ARG(0));
     if (t) {
         tex_remove(t);
         if (t->vk)
@@ -825,6 +853,8 @@ WR_HANDLER(gbh_UnlockTexture)
         wr_wr32(va + 0x08, 0);
         wr_wr16(va + 0x06, 0);
         t->dirty = 1;
+        if (g_rtx)
+            g_rtx->unlock_texture(va);
     }
     WR_RET(0, 1);
 }
@@ -851,6 +881,8 @@ WR_HANDLER(gbh_RegisterPalette)
         g->rgba[i] = ((e >> 16) & 0xFFu) | (e & 0xFF00u) | ((e & 0xFFu) << 16);
     }
     g_pals[id] = g;
+    if (g_rtx)
+        g_rtx->register_palette((int)id, p);
     WR_RET(0, 2);
 }
 
@@ -861,6 +893,8 @@ WR_HANDLER(gbh_FreePalette)
     /* kept alive: textures may still point at it (the original dangles) */
     if (id < MAX_PALS)
         g_pals[id] = NULL;
+    if (g_rtx)
+        g_rtx->free_palette((int)id);
     WR_RET(0, 1);
 }
 
@@ -872,6 +906,7 @@ WR_HANDLER(gbh_AssignPalette)
     if (t && id < MAX_PALS) {
         t->pal = g_pals[id];
         t->dirty = 1;
+        wr_wr16(WR_ARG(0) + 0x18, (uint16_t)id);
     }
     WR_RET(0, 2);
 }
@@ -886,6 +921,8 @@ WR_HANDLER(gbh_InitImageTable)
 {
     (void)base;
     int n = (int)WR_ARG(0);
+    if (g_rtx)
+        g_rtx->init_image_table(n);
     free(g_imgs);
     g_imgs = (gimg *)calloc((size_t)(n > 0 ? n : 1), sizeof *g_imgs);
     g_nimgs = n > 0 ? n : 0;
@@ -895,6 +932,8 @@ WR_HANDLER(gbh_InitImageTable)
 WR_HANDLER(gbh_FreeImageTable)
 {
     (void)base;
+    if (g_rtx)
+        g_rtx->free_image_table();
     for (int i = 0; i < g_nimgs; i++)
         if (g_imgs[i].vk)
             wr_vk_texture_destroy(g_imgs[i].vk);
@@ -910,6 +949,8 @@ WR_HANDLER(gbh_LoadImage)
     uint32_t tga = WR_ARG(0);
     if (!tga || !wr_mem_valid(tga, 18))
         WR_RET(0xFFFFFFFEu, 1);
+    if (g_rtx)
+        WR_RET((uint32_t)g_rtx->load_image(tga), 1);
     const uint8_t *h = (const uint8_t *)wr_ptr(tga);
     if (h[1] != 0 || h[2] != 2 || h[16] != 16)
         WR_RET(0xFFFFFFFEu, 1);
@@ -954,6 +995,8 @@ WR_HANDLER(gbh_BlitImage)
     int img = (int)WR_ARG(0);
     int sl = (int)WR_ARG(1), st = (int)WR_ARG(2), sr = (int)WR_ARG(3), sb = (int)WR_ARG(4);
     int dx = (int)WR_ARG(5), dy = (int)WR_ARG(6);
+    if (g_rtx)
+        WR_RET((uint32_t)g_rtx->blit_image(img, sl, st, sr, sb, dx, dy), 7);
     if (img < 0 || img >= g_nimgs || !g_imgs[img].used)
         WR_RET(0xFFFFFFFFu, 7);
     gimg *im = &g_imgs[img];
@@ -1002,6 +1045,8 @@ WR_HANDLER(gbh_InitDLL)
 WR_HANDLER(gbh_Init)
 {
     (void)base;
+    if (g_rtx)
+        g_rtx->gbh_init();
     pipes_init();
     WR_RET(0, 1);
 }
@@ -1037,10 +1082,18 @@ WR_HANDLER(gbh_SetWindow)
     (void)base;
     for (int i = 0; i < 4; i++)
         g_win[i] = rdf(g_esp + 4u + 4u * (uint32_t)i);
+    if (g_rtx)
+        g_rtx->set_window(g_win[0], g_win[1], g_win[2], g_win[3]);
     WR_RET(0, 4);
 }
 
-WR_HANDLER(gbh_SetCamera) { (void)base; WR_RET(0, 4); }
+WR_HANDLER(gbh_SetCamera)
+{
+    (void)base;
+    if (g_rtx)
+        g_rtx->set_camera(rdf(g_esp + 4), rdf(g_esp + 8), rdf(g_esp + 12), rdf(g_esp + 16));
+    WR_RET(0, 4);
+}
 WR_HANDLER(gbh_SetColourDepth) { (void)base; WR_RET(0, 0); }
 
 WR_HANDLER(gbh_BeginScene)
@@ -1051,20 +1104,24 @@ WR_HANDLER(gbh_BeginScene)
         wr_wr32(g_globals + 4, 0);
         wr_wr32(g_globals + 8, 0);
     }
+    if (g_rtx)
+        g_rtx->begin_scene();
     gfx_begin_drawing();
     WR_RET(0, 0);
 }
 
-WR_HANDLER(gbh_EndScene) { (void)base; WR_RET(0, 0); }
-WR_HANDLER(gbh_BeginLevel) { (void)base; WR_RET(0, 0); }
-WR_HANDLER(gbh_EndLevel) { (void)base; WR_RET(0, 0); }
+WR_HANDLER(gbh_EndScene) { (void)base; if (g_rtx) g_rtx->end_scene(); WR_RET(0, 0); }
+WR_HANDLER(gbh_BeginLevel) { (void)base; if (g_rtx) g_rtx->begin_level(); WR_RET(0, 0); }
+WR_HANDLER(gbh_EndLevel) { (void)base; if (g_rtx) g_rtx->end_level(); WR_RET(0, 0); }
 
-WR_HANDLER(gbh_ResetLights) { (void)base; g_nlights = 0; WR_RET(0, 0); }
+WR_HANDLER(gbh_ResetLights) { (void)base; g_nlights = 0; if (g_rtx) g_rtx->reset_lights(); WR_RET(0, 0); }
 
 WR_HANDLER(gbh_SetAmbient)
 {
     (void)base;
     g_ambient = rdf(g_esp + 4) * 255.0f;
+    if (g_rtx)
+        g_rtx->set_ambient(rdf(g_esp + 4));
     WR_RET(0, 1);
 }
 
@@ -1072,6 +1129,8 @@ WR_HANDLER(gbh_AddLight)
 {
     (void)base;
     uint32_t p = WR_ARG(0);
+    if (g_rtx && wr_mem_valid(p, 0x14))
+        g_rtx->add_light(p);
     if (g_nlights < 256 && wr_mem_valid(p, 0x14)) {
         light *L = &g_lights[g_nlights++];
         L->packed = wr_rd32(p);
@@ -1093,8 +1152,20 @@ WR_HANDLER(gbh_AddLight)
 }
 
 /* unused by gta2 or no-ops in the original */
-WR_HANDLER(gbh_Plot) { (void)base; WR_RET(0, 4); }
-WR_HANDLER(DrawLine) { (void)base; WR_RET(0, 5); }
+WR_HANDLER(gbh_Plot)
+{
+    (void)base;
+    if (g_rtx)
+        g_rtx->draw_line((int)WR_ARG(0), (int)WR_ARG(1), (int)WR_ARG(0) + 1, (int)WR_ARG(1), WR_ARG(2));
+    WR_RET(0, 4);
+}
+WR_HANDLER(DrawLine)
+{
+    (void)base;
+    if (g_rtx)
+        g_rtx->draw_line((int)WR_ARG(0), (int)WR_ARG(1), (int)WR_ARG(2), (int)WR_ARG(3), WR_ARG(4));
+    WR_RET(0, 5);
+}
 WR_HANDLER(SetShadeTableA) { (void)base; WR_RET(0, 5); }
 WR_HANDLER(ConvertColourBank) { (void)base; WR_RET(0, 1); }
 WR_HANDLER(MakeScreenTable) { (void)base; WR_RET(0, 3); }

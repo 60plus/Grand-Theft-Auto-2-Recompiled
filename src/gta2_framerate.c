@@ -15,6 +15,7 @@
 #include "wr.h"
 #include "gta2_options.h"
 #include "gta2_framerate.h"
+#include "render/gta2_rtx.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,10 @@ uint32_t gta2_game_ticks(void) { return g_tick_id; }   /* logic ticks so far (MI
 int gta2_fps_target(void)
 {
     static const int r[] = { 30, 60, 120 };
+    /* RTX REMIX draws the game's own ticks; more frames are Remix's frame generation, not ours (an
+     * interpolated frame would re-run the world pass and the light reconcile for nothing) */
+    if (g_rtx)
+        return 30;
     int v = opt_get(OPT_FRAME_RATE);
     return r[v >= 0 && v < 3 ? v : 0];
 }

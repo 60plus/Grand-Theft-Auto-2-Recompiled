@@ -19,6 +19,13 @@ set(RECOMP_GEN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/gen/src" CACHE PATH "generated C
 
 add_subdirectory(${WINRECOMP_DIR}/runtime ${CMAKE_BINARY_DIR}/winrecomp_rt)
 
+# RTX REMIX (Windows x64): rtx/ builds gta2_rtx.dll, the optional renderer the port loads from <root>/rtx
+# when RECOMP OPTIONS > RTX REMIX is on (src/render/rtx_bridge.c). C++ stays inside that DLL.
+option(GTA2_RTX "build rtx/gta2_rtx.dll (RTX Remix renderer, Windows)" ON)
+if(WIN32 AND NOT ANDROID AND GTA2_RTX)
+    add_subdirectory(rtx ${CMAKE_BINARY_DIR}/rtx)
+endif()
+
 # GTA2_PORT_ONLY (Android setup kit): the port and the runtime WITHOUT generated code, as a static library the
 # device links with the code it lifts and compiles from the player's own game (no game code in the APK).
 option(GTA2_PORT_ONLY "build only libgta2_port.a (no generated code)" OFF)
@@ -67,6 +74,7 @@ set(GTA2_PORT_SOURCES
     src/render/vid.c
     src/render/gbh.c
     src/render/bink_buffer.c
+    src/render/rtx_bridge.c
     $<TARGET_OBJECTS:gta2_gen>
     $<TARGET_OBJECTS:bink_gen>)
 if(GTA2_PORT_ONLY)
